@@ -7,7 +7,6 @@ from mediapipe.tasks import python
 from mediapipe.tasks.python import vision
 
 
-# ---------- 손가락 판별 ----------
 def calculate_angle(p1, p2, p3):
     v1 = np.array([p1.x - p2.x, p1.y - p2.y, p1.z - p2.z])
     v2 = np.array([p3.x - p2.x, p3.y - p2.y, p3.z - p2.z])
@@ -54,17 +53,26 @@ def judge(user, com):
     return "You Win!" if (user, com) in wins else "You Lose"
 
 
-# ---------- 모델 ----------
 base_option = python.BaseOptions(model_asset_path="src/models/MediaPipe/hand_landmarker.task")
 options = vision.HandLandmarkerOptions(base_options=base_option, num_hands=1)
 hand_detector = vision.HandLandmarker.create_from_options(options)
 connections = vision.HandLandmarksConnections.HAND_CONNECTIONS
 
-# ---------- 게임 상태 ----------
-cap = cv2.VideoCapture(0)
-start_time = None          # 카운트다운 시작 시각
+pipeline = (
+    "nvarguscamerasrc sensor-id=0 ! "
+    "video/x-raw(memory:NVMM), width=1280, height=720, framerate=30/1 ! "
+    "nvvidconv ! "
+    "video/x-raw, format=BGRx ! "
+    "videoconvert ! "
+    "video/x-raw, format=BGR ! "
+    "queue leaky=downstream max-size-buffers=1 ! "
+    "appsink drop=true max-buffers=1 sync=false"
+)
+
+cap = cv2.VideoCapture(pipeline, cv2.CAP_GSTREAMER)
+start_time = None          
 user_move, com_move, result = "", "", ""
-win, lose = 0, 0
+win, lose, draw = 0, 0, 0
 
 while True:
     ret, frame = cap.read()
@@ -86,7 +94,7 @@ while True:
         for c in connections:
             cv2.line(frame, points[c.start], points[c.end], (0, 255, 0), 2)
 
-    # 카운트다운
+
     if start_time is not None:
         remain = 3 - int(time.time() - start_time)
         if remain > 0:
@@ -100,13 +108,15 @@ while True:
                 win += 1
             elif result == "You Lose":
                 lose += 1
+            elif result == "Draw":
+                draw += 1
             start_time = None
 
-    # 화면 표시
+   
     cv2.putText(frame, f"Now: {gesture}", (20, 40), cv2.FONT_HERSHEY_SIMPLEX, 1, (255, 255, 255), 2)
     cv2.putText(frame, f"You: {user_move}  COM: {com_move}", (20, 80), cv2.FONT_HERSHEY_SIMPLEX, 1, (255, 255, 0), 2)
     cv2.putText(frame, result, (20, 130), cv2.FONT_HERSHEY_SIMPLEX, 1.5, (0, 255, 255), 3)
-    cv2.putText(frame, f"Win {win} : Lose {lose}", (20, h - 20), cv2.FONT_HERSHEY_SIMPLEX, 1, (255, 255, 255), 2)
+    cv2.putText(frame, f"Win {win} : Draw {draw} : Lose {lose}", (20, h - 20), cv2.FONT_HERSHEY_SIMPLEX, 1, (255, 255, 255), 2)
     cv2.putText(frame, "SPACE: play  Q: quit", (w - 330, h - 20), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (200, 200, 200), 2)
 
     cv2.imshow("Rock Paper Scissors", frame)
